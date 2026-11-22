@@ -77,6 +77,25 @@ Each file shall be used to describe one *APX node*. Placing multiple node declar
 The preferred line ending (EOL) sequence is the UNIX line ending (`\n`). APX parsers may optionally support Windows line endings (`\r\n`).
 For maximum portability, users of APX should convert their definition files to UNIX line endings before use.
 
+### Character encoding
+
+APX definition files shall be encoded in **UTF-8** without a Byte Order Mark (BOM).
+
+- Embedded NUL bytes (`0x00`) and invalid UTF-8 byte sequences are not permitted anywhere in a definition file.
+- Identifiers (node, type, port, record-element, and value-table names) are restricted to ASCII characters as specified in [Identifiers and Names](#identifiers-and-names).
+- Non-ASCII UTF-8 characters are permitted only inside string literals (such as port string initializers and `RS` engineering units) and `#` comments.
+
+### Comments
+
+A `#` character outside a quoted string begins a line comment that extends to the end of the line. Comments may contain any valid UTF-8 characters (excluding embedded NUL bytes).
+
+### Identifiers and Names
+
+APX IDL distinguishes between flat identifiers (`Name`) and hierarchical names (`ScopedName`):
+
+- **`Name`** (`[A-Za-z0-9_-]+`, non-empty ASCII): Used for **node names**, **record element names**, and **value-table labels** (`VT`). Node names are intentionally kept strict because they serve as RemoteFile virtual file basenames (for example `MyNode.apx`, `MyNode.in`, and `MyNode.out`) and cache keys; disallowing `/` and `.` prevents ambiguous filenames (such as `MyNode..apx`) and path separators.
+- **`ScopedName`** (non-empty `Name` segments separated by `/` or `.`): Used for **type names** (including `T["..."]` references) and **port names** (`R` and `P`), enabling hierarchical namespacing such as `P"audio/volume"S:=0xFFFF` or `P"audio.volume"S:=0xFFFF`. Leading, trailing, or consecutive separators (such as `/audio`, `audio/`, `audio//volume`, `.audio`, `audio.`, `audio..volume`, or `audio/.volume`) are not permitted.
+
 ### Structure of an APX Definition File
 
 1. [APX Header](#apx-header)
@@ -132,7 +151,7 @@ A line must not end with a colon `:` without an attribute definition following i
 ## Node Declarations
 
 A *node declaration* begins a new APX *node*. All subsequent lines belong to that node.
-Each node has a name (string literal enclosed in quotes) that must be unique within the APX client connection.
+Each node has a name (`Name`, enclosed in double quotes) that must be unique within the APX client connection. Node names must contain only ASCII `[A-Za-z0-9_-]` characters (no `/` or `.`).
 There can only be a single node declaration per definition file.
 
 A node declaration does not have an attribute section.
@@ -145,20 +164,22 @@ N"MyNode"
 
 ## Type Declarations
 
-A type declaration statement creates a new named type that can be referenced later by [port declarations](#port-declarations) or by other type declarations.
+A type declaration statement creates a new named type that can be referenced later by [port declarations](#port-declarations) or by other type declarations. Type names use `ScopedName`, allowing `/` or `.` as namespace separators between ASCII `[A-Za-z0-9_-]` segments.
 
-{bdg-primary}`'T'` {bdg-success}`Name` {bdg-danger}`Data-Signature`
+{bdg-primary}`'T'` {bdg-success}`ScopedName` {bdg-danger}`Data-Signature`
 
 **Example:**
 
 ```yaml
 # Type "VehicleSpeed_T" with type uint16
 T"VehicleSpeed_T"S
+# Namespaced type name
+T"audio/Volume_T"S
 ```
 
 You can also include an optional type attribute section separated by a `:` character:
 
-{bdg-primary}`'T'` {bdg-success}`Name` {bdg-danger}`Data-Signature` {bdg-secondary}`:` {bdg-info}`Type-Attribute`
+{bdg-primary}`'T'` {bdg-success}`ScopedName` {bdg-danger}`Data-Signature` {bdg-secondary}`:` {bdg-info}`Type-Attribute`
 
 **Example:**
 
@@ -299,6 +320,8 @@ a[10]    # Latin-1 string, max length 10 bytes
 A[64]    # UTF-8 string, max length 64 bytes
 ```
 
+For `A` (UTF-8), the declared array length is the maximum number of **UTF-8 encoded bytes**, not Unicode code points. Multi-byte characters count according to their UTF-8 byte length.
+
 APX allows transmitting strings shorter than or equal to the declared maximum length. In that case, APX automatically sets the remaining bytes to null (`\0`).
 
 ## Type Attributes
@@ -374,11 +397,13 @@ There are two types of ports in APX:
 - **Require-ports (`R`)**: Input ports receiving data into the node.
 - **Provide-ports (`P`)**: Output ports transmitting data from the node.
 
+Port names use `ScopedName`, allowing ASCII `[A-Za-z0-9_-]` segments separated by `/` or `.` (for example `P"audio/volume"S:=0xFFFF` or `P"audio.volume"S:=0xFFFF`).
+
 ### Require-port Declaration
 
 A Require-port declaration starts with the capital letter `R` followed by its name and data signature:
 
-{bdg-primary}`'R'` {bdg-success}`Name` {bdg-danger}`Data-Signature`
+{bdg-primary}`'R'` {bdg-success}`ScopedName` {bdg-danger}`Data-Signature`
 
 ```yaml
 # Require-port "VehicleSpeed" with data type uint16
@@ -391,7 +416,7 @@ R"EngineSpeed"T["EngineSpeed_T"]
 
 Optional port attributes are appended after a colon `:` separator:
 
-{bdg-primary}`'R'` {bdg-success}`Name` {bdg-danger}`Data-Signature` {bdg-secondary}`:` {bdg-info}`Port-Attributes`
+{bdg-primary}`'R'` {bdg-success}`ScopedName` {bdg-danger}`Data-Signature` {bdg-secondary}`:` {bdg-info}`Port-Attributes`
 
 ```yaml
 # Require-port with init-value
@@ -402,13 +427,15 @@ R"VehicleSpeed"S:=65535
 
 A Provide-port declaration starts with the capital letter `P` followed by its name and data signature:
 
-{bdg-primary}`'P'` {bdg-success}`Name` {bdg-danger}`Data-Signature`
+{bdg-primary}`'P'` {bdg-success}`ScopedName` {bdg-danger}`Data-Signature`
 
 ```yaml
 # Provide-port "VehicleSpeed" with data type uint16
 P"VehicleSpeed"S
 # Provide-port with init-value
 P"VehicleSpeed"S:=65535
+# Namespaced provide-port with init-value
+P"audio/volume"S:=0xFFFF
 ```
 
 ## Port Attributes
@@ -432,8 +459,17 @@ APX IDL v1.3 supports the following forms of initializers:
 #### String Initializers
 ```yaml
 =""              # Empty string initializer
-="Hello"         # String initializer
+="Hello"         # ASCII string initializer
+="Malmö"         # UTF-8 string initializer (for A[n] ports)
+="Line 1\nLine 2" # Escaped newline in string initializer
 ```
+
+String literals (`StringLiteral`, used in string initializers and `RS` unit strings) follow JSON (RFC 8259) string syntax:
+
+- They are UTF-8 encoded and may contain any valid Unicode scalar value from `U+0020` to `U+10FFFF` (excluding `DEL` `U+007F`, unescaped `"`, and unescaped `\`). Unescaped control characters (`U+0000`–`U+001F`) are not permitted.
+- Standard JSON escape sequences are supported: `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\uXXXX` (with UTF-16 surrogate pairs `\uD800`–`\uDBFF` followed by `\uDC00`–`\uDFFF` for code points above `U+FFFF`; unpaired surrogates are invalid).
+- For `A` (`char8`) ports, the decoded UTF-8 bytes are stored directly and must not exceed the declared array byte length.
+- For `a` (`char`, Latin-1) ports, every decoded character in the string initializer must fall within the ISO-8859-1 range (`U+0000`–`U+00FF`).
 
 #### Array and Record Initializers
 Enclosed in curly braces `{}` with comma-separated elements:
@@ -496,16 +532,16 @@ NodeDeclaration
     'N' Name
 
 TypeDeclaration
-    'T' Name TypeSignature
-    'T' Name TypeSignature ':' TypeAttributes
+    'T' ScopedName TypeSignature
+    'T' ScopedName TypeSignature ':' TypeAttributes
 
 RequirePortDeclaration
-    'R' Name TypeSignature
-    'R' Name TypeSignature ':' PortAttributes
+    'R' ScopedName TypeSignature
+    'R' ScopedName TypeSignature ':' PortAttributes
 
 ProvidePortDeclaration
-    'P' Name TypeSignature
-    'P' Name TypeSignature ':' PortAttributes
+    'P' ScopedName TypeSignature
+    'P' ScopedName TypeSignature ':' PortAttributes
 
 Name
     '"' NameChars '"'
@@ -513,6 +549,17 @@ Name
 Names
     Name
     Name ',' Names
+
+ScopedName
+    '"' NameSegments '"'
+
+NameSegments
+    NameChars
+    NameChars NameSeparator NameSegments
+
+NameSeparator
+    '/'
+    '.'
 
 NameChars
     NameChar
@@ -560,7 +607,7 @@ ArrayLength
 
 TypeReference
     'T[' Digits ']'
-    'T[' Name ']'
+    'T[' ScopedName ']'
 
 RecordType
     '{' RecordElements '}'
@@ -659,5 +706,19 @@ Characters
     Character Characters
 
 Character
-    '0020' . '007F' - '"'
+    '0020' . '007E' - '"' - '\'
+    '0080' . 'D7FF'
+    'E000' . '10FFFF'
+    '\' Escape
+
+Escape
+    '"'
+    '\'
+    '/'
+    'b'
+    'f'
+    'n'
+    'r'
+    't'
+    'u' HexDigit HexDigit HexDigit HexDigit
 ```
