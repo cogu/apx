@@ -348,6 +348,10 @@ Total size: $8 + 	ext{strlen(NodeName)} + 1$ bytes (minimum **9 bytes**).
 | `65` | `APX_INVALID_HEADER_ERROR` | Malformed or unsupported protocol greeting |
 | `79` | `APX_SIGNATURE_MISSING_ERROR` | Node definition requires signature but none provided |
 | `80` | `APX_SIGNATURE_VERIFICATION_ERROR` | Cryptographic signature verification failed |
+| `84` | `APX_COMPRESSION_ERROR` | Compression of file payload failed |
+| `85` | `APX_DECOMPRESSION_ERROR` | Decompression of compressed file payload failed |
+| `86` | `APX_CHECKSUM_ERROR` | Digest or checksum verification failed |
+| `87` | `APX_FILE_NOT_COMPLETE_ERROR` | Initial file write does not cover the full announced file |
 
 ---
 
